@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AVD Self-Service - Reboot</title>
+    <style>
+        :root { --primary: #0078d4; --bg: #f3f2f1; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg); display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+        .card { background: white; padding: 40px; border-radius: 4px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); width: 400px; text-align: center; }
+        .logo { font-weight: bold; color: var(--primary); font-size: 24px; margin-bottom: 20px; }
+        .user-box { background: #f8f9fa; padding: 10px; border-radius: 4px; font-size: 0.9em; margin-bottom: 25px; border: 1px solid #ddd; }
+        button { background-color: var(--primary); color: white; border: none; padding: 12px 30px; border-radius: 2px; cursor: pointer; font-size: 16px; width: 100%; transition: background 0.2s; }
+        button:hover { background-color: #005a9e; }
+        button:disabled { background-color: #c8c8c8; cursor: not-allowed; }
+        #status { margin-top: 20px; font-size: 0.9em; min-height: 40px; }
+        .loader { border: 3px solid #f3f3f3; border-top: 3px solid var(--primary); border-radius: 50%; width: 20px; height: 20px; display: none; margin: 10px auto; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="logo">Self-Service AVD</div>
+        <p>Utilisez ce bouton pour redémarrer votre machine virtuelle en cas de problème.</p>
+        
+        <div class="user-box" id="userBox">Identification en cours...</div>
+        
+        <button id="rebootBtn" disabled onclick="rebootVM()">Redémarrer ma VM</button>
+        <div class="loader" id="loader"></div>
+        <div id="status"></div>
+    </div>
+
+    <script>
+        const LOGIC_APP_URL = "https://prod-06.italynorth.logic.azure.com:443/workflows/5945cbe67e494661ac9e449082f48999/triggers/manual/paths/invoke?api-version=2016-10-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=88pQZMSW1pYgxh6L_VnldvK5pVMyF3lca6rd8lRLGKA";
+        let currentUserEmail = "";
+
+        // 1. Récupération auto de l'utilisateur via Entra ID (SWA Auth)
+        async function getUserInfo() {
+            try {
+                const response = await fetch("/.auth/me");
+                const payload = await response.json();
+                if (payload.clientPrincipal) {
+                    currentUserEmail = payload.clientPrincipal.userDetails;
+                    document.getElementById('userBox').innerHTML = "Utilisateur : <strong>" + currentUserEmail + "</strong>";
+                    document.getElementById('rebootBtn').disabled = false;
+                } else {
+                    document.getElementById('userBox').innerText = "Veuillez vous connecter.";
+                }
+            } catch (err) {
+                document.getElementById('userBox').innerText = "Erreur d'authentification.";
+            }
+        }
+
+        // 2. Envoi de la commande à la Logic App
+        async function rebootVM() {
+            const btn = document.getElementById('rebootBtn');
+            const status = document.getElementById('status');
+            const loader = document.getElementById('loader');
+
+            if (!confirm("Voulez-vous vraiment redémarrer votre session AVD ?")) return;
+
+            btn.disabled = true;
+            loader.style.display = "block";
+            status.innerText = "Demande en cours de traitement...";
+            status.style.color = "black";
+
+            try {
+                const response = await fetch(LOGIC_APP_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        "JobId": null,
+                        "Users": [currentUserEmail]
+                    })
+                });
+
+                if (response.ok) {
+                    status.innerHTML = "✅ Succès ! Votre VM est en cours de redémarrage.<br>Cela peut prendre 2-3 minutes.";
+                    status.style.color = "green";
+                } else {
+                    throw new Error("Erreur serveur");
+                }
+            } catch (error) {
+                status.innerText = "❌ Erreur : Impossible de joindre le service de reboot.";
+                status.style.color = "red";
+                btn.disabled = false;
+            } finally {
+                loader.style.display = "none";
+            }
+        }
+
+        getUserInfo();
+    </script>
+</body>
+</html>
